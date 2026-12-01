@@ -43,6 +43,7 @@ fn run() -> Result<(), String> {
         "verify-ethereum-testnet-account" => verify_ethereum_testnet_account(arguments),
         "create-testnet" => create_testnet(arguments),
         "testnet-balance" => testnet_balance(arguments),
+        "cached-testnet-balance" => cached_testnet_balance(arguments),
         "wallet-info" => wallet_info(arguments),
         _ => Err(usage()),
     }
@@ -362,6 +363,38 @@ fn testnet_balance(mut arguments: impl Iterator<Item = String>) -> Result<(), St
     Ok(())
 }
 
+fn cached_testnet_balance(mut arguments: impl Iterator<Item = String>) -> Result<(), String> {
+    let metadata_path = PathBuf::from(arguments.next().ok_or_else(usage)?);
+
+    if arguments.next().is_some() {
+        return Err(usage());
+    }
+
+    let account = PersistentBitcoinReceiveAccount::load(&metadata_path)
+        .map_err(|error| format!("{error:?}"))?;
+
+    if account.metadata().network != Network::Testnet {
+        return Err("cached-testnet-balance only accepts testnet metadata".to_string());
+    }
+
+    let mut state_filename = metadata_path.as_os_str().to_os_string();
+    state_filename.push(".bitcoin-state.json");
+    let state_path = PathBuf::from(state_filename);
+
+    let watch_only = account
+        .load_watch_only_wallet_state(&state_path)
+        .map_err(|error| format!("{error:?}"))?
+        .ok_or_else(|| "No saved Bitcoin state found. Run testnet-balance first.".to_string())?;
+
+    println!(
+        "Cached Bitcoin testnet balance: {} sats",
+        watch_only.balance_sats()
+    );
+    println!("Saved data only; this balance may be outdated.");
+
+    Ok(())
+}
+
 fn verify_solana_testnet_account(
     mut arguments: impl Iterator<Item = String>,
 ) -> Result<(), String> {
@@ -474,6 +507,6 @@ fn wallet_info(mut arguments: impl Iterator<Item = String>) -> Result<(), String
 }
 
 fn usage() -> String {
-    "Usage:\n  patriot-wallet-cli create-testnet <wallet-id> <metadata-path>\n  patriot-wallet-cli create-ethereum-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-solana-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-solana-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-dogecoin-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli wallet-info <metadata-path>\n  patriot-wallet-cli new-receive-address <metadata-path>\n  patriot-wallet-cli new-ethereum-receive-address <metadata-path>\n patriot-wallet-cli ethereum-token-receive-address <usdt|usdc> <metadata-path>\n  patriot-wallet-cli new-solana-receive-address <wallet-id> <metadata-path>\n  patriot-wallet-cli new-dogecoin-receive-address <metadata-path>\n  patriot-wallet-cli testnet-balance <metadata-path>\n  patriot-wallet-cli validate-ethereum-address <address>\n  patriot-wallet-cli validate-solana-address <address>\n  patriot-wallet-cli validate-dogecoin-address <address>\n  patriot-wallet-cli verify-testnet-wallet <wallet-id> <metadata-path>\n patriot-wallet-cli verify-ethereum-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-dogecoin-testnet-account <wallet-id> <metadata-path>"
+    "Usage:\n  patriot-wallet-cli create-testnet <wallet-id> <metadata-path>\n  patriot-wallet-cli create-ethereum-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-solana-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-solana-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-dogecoin-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli wallet-info <metadata-path>\n  patriot-wallet-cli new-receive-address <metadata-path>\n  patriot-wallet-cli new-ethereum-receive-address <metadata-path>\n patriot-wallet-cli ethereum-token-receive-address <usdt|usdc> <metadata-path>\n  patriot-wallet-cli new-solana-receive-address <wallet-id> <metadata-path>\n  patriot-wallet-cli new-dogecoin-receive-address <metadata-path>\n  patriot-wallet-cli testnet-balance <metadata-path>\n patriot-wallet-cli cached-testnet-balance <metadata-path>\n  patriot-wallet-cli validate-ethereum-address <address>\n  patriot-wallet-cli validate-solana-address <address>\n  patriot-wallet-cli validate-dogecoin-address <address>\n  patriot-wallet-cli verify-testnet-wallet <wallet-id> <metadata-path>\n patriot-wallet-cli verify-ethereum-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-dogecoin-testnet-account <wallet-id> <metadata-path>"
         .to_string()
 }

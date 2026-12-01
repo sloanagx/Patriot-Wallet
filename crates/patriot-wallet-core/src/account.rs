@@ -49,6 +49,13 @@ impl BitcoinReceiveAccount {
         }
     }
 
+    pub fn load_watch_only_wallet_state(
+        &self,
+        path: impl Into<std::path::PathBuf>,
+    ) -> Result<Option<BdkBitcoinWatchOnlyWallet>, WalletError> {
+        BdkBitcoinWatchOnlyWallet::load_state(&self.account, path)
+    }
+
     pub fn metadata(&self) -> BitcoinReceiveAccountMetadata {
         BitcoinReceiveAccountMetadata {
             format_version: METADATA_FORMAT_VERSION,
@@ -198,5 +205,30 @@ mod tests {
         ));
 
         assert_eq!(std::fs::read(&path).unwrap(), b"damaged state");
+    }
+
+    #[test]
+    fn loading_existing_state_distinguishes_missing_from_saved() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.json");
+        let account = testnet_account();
+
+        assert!(
+            account
+                .load_watch_only_wallet_state(&path)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!path.exists());
+
+        let mut wallet = account.watch_only_wallet().unwrap();
+        wallet.save_state(&path).unwrap();
+
+        let restored = account
+            .load_watch_only_wallet_state(&path)
+            .unwrap()
+            .expect("saved state should load");
+
+        assert_eq!(restored.receive_address_at(0), wallet.receive_address_at(0));
     }
 }

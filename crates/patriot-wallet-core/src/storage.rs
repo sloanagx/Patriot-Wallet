@@ -91,6 +91,13 @@ impl PersistentBitcoinReceiveAccount {
         self.account.watch_only_wallet_with_state(path)
     }
 
+    pub fn load_watch_only_wallet_state(
+        &self,
+        path: impl Into<PathBuf>,
+    ) -> Result<Option<BdkBitcoinWatchOnlyWallet>, WalletError> {
+        self.account.load_watch_only_wallet_state(path)
+    }
+
     pub const fn next_receive_index(&self) -> u32 {
         self.account.next_receive_index()
     }
