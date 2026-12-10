@@ -701,6 +701,7 @@ pub fn issue_next_testnet_solana_receive_address(
     )
 }
 
+#[cfg(test)]
 fn solana_receive_account_for_phrase(phrase: &str) -> SolanaReceiveAccount {
     let phrase = RecoveryPhrase::import(phrase).expect("test phrase should be valid");
     let seed = phrase.derive_seed();

@@ -1,5 +1,6 @@
-use crate::{Asset, BitcoinAmount, Blockchain, Network, RecipientAddress, WalletError};
-
+use crate::{
+    Asset, BitcoinAmount, BitcoinFeeRate, Blockchain, Network, RecipientAddress, WalletError,
+};
 /// A validated Bitcoin payment proposal.
 ///
 /// This type does not contain UXOs, private keys, signatures, or network code.
@@ -7,6 +8,7 @@ pub struct BitcoinSendIntent {
     network: Network,
     recipient: RecipientAddress,
     amount: BitcoinAmount,
+    fee_rate: BitcoinFeeRate,
 }
 
 impl BitcoinSendIntent {
@@ -14,6 +16,7 @@ impl BitcoinSendIntent {
         network: Network,
         recipient: RecipientAddress,
         amount: BitcoinAmount,
+        fee_rate: BitcoinFeeRate,
     ) -> Result<Self, WalletError> {
         if recipient.asset().asset != Asset::Bitcoin
             || recipient.asset().chain != Blockchain::Bitcoin
@@ -33,6 +36,7 @@ impl BitcoinSendIntent {
             network,
             recipient,
             amount,
+            fee_rate,
         })
     }
 
@@ -46,6 +50,10 @@ impl BitcoinSendIntent {
 
     pub const fn amount(&self) -> BitcoinAmount {
         self.amount
+    }
+
+    pub const fn fee_rate(&self) -> BitcoinFeeRate {
+        self.fee_rate
     }
 }
 
@@ -77,12 +85,17 @@ mod tests {
             Network::Testnet,
             valid_bitcoin_recipient(),
             BitcoinAmount::from_sats(25_000),
+            BitcoinFeeRate::from_sat_per_vb(2).expect("valid fee rate"),
         )
         .expect("intent should be valid");
 
         assert_eq!(intent.network(), Network::Testnet);
         assert_eq!(intent.amount().sats(), 25_000);
         assert_eq!(intent.recipient().as_str(), VALID_TESTNET_ADDRESS);
+        assert_eq!(
+            intent.fee_rate(),
+            BitcoinFeeRate::from_sat_per_vb(2).expect("valid fee rate")
+        );
     }
 
     #[test]
@@ -91,6 +104,7 @@ mod tests {
             Network::Testnet,
             valid_bitcoin_recipient(),
             BitcoinAmount::from_sats(0),
+            BitcoinFeeRate::from_sat_per_vb(2).expect("valid fee rate"),
         );
 
         assert!(matches!(result, Err(WalletError::SendAmountMustBePositive)));
@@ -102,6 +116,7 @@ mod tests {
             Network::Mainnet,
             valid_bitcoin_recipient(),
             BitcoinAmount::from_sats(25_000),
+            BitcoinFeeRate::from_sat_per_vb(2).expect("valid fee rate"),
         );
 
         assert!(matches!(result, Err(WalletError::RecipientNetworkMismatch)));
@@ -136,6 +151,7 @@ mod tests {
             Network::Testnet,
             recipient,
             BitcoinAmount::from_sats(25_000),
+            BitcoinFeeRate::from_sat_per_vb(2).expect("valid fee rate"),
         );
 
         assert!(matches!(result, Err(WalletError::RecipientAssetMismatch)));

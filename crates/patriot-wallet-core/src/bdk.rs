@@ -1,5 +1,5 @@
 use crate::bitcoin_state::{BitcoinWalletState, BitcoinWalletStateStore};
-use crate::{BitcoinAccountXpub, Network, WalletError};
+use crate::{BitcoinAccountXpub, BitcoinSendIntent, Network, WalletError};
 use bdk_esplora::{EsploraExt, esplora_client};
 use bdk_wallet::{ChangeSet, KeychainKind, Wallet, chain::Merge};
 use bitcoin::Network as BitcoinNetwork;
@@ -157,6 +157,44 @@ impl BdkBitcoinWatchOnlyWallet {
         Ok(())
     }
 
+    /// Builds an unsigned payment using the wallet's current local state.
+    ///
+    /// Save the wallet state before exporting the PSBT so any change-address
+    /// reservation is persisted. This method does not sign or broadcast.
+    pub fn build_unsigned_payment(
+        &mut self,
+        intent: &BitcoinSendIntent,
+    ) -> Result<bitcoin::Psbt, WalletError> {
+        if intent.network() != self.network {
+            return Err(WalletError::WalletNetworkMismatch);
+        }
+
+        let bitcoin_network = match self.network {
+            Network::Mainnet => BitcoinNetwork::Bitcoin,
+            Network::Testnet => BitcoinNetwork::Testnet,
+        };
+
+        let recipient = intent
+            .recipient()
+            .as_str()
+            .parse::<bitcoin::Address<bitcoin::address::NetworkUnchecked>>()
+            .map_err(|_| WalletError::InvalidAddress)?
+            .require_network(bitcoin_network)
+            .map_err(|_| WalletError::AddressNetworkMismatch)?;
+
+        let mut builder = self.wallet.build_tx();
+        builder.add_recipient(
+            recipient.script_pubkey(),
+            bitcoin::Amount::from_sat(intent.amount().sats()),
+        );
+        builder.fee_rate(intent.fee_rate().as_bitcoin());
+
+        builder.finish().map_err(|error| match error {
+            bdk_wallet::error::CreateTxError::CoinSelection(_) => WalletError::InsufficientFunds,
+            _ => WalletError::BitcoinTransactionBuildFailed,
+        })
+    }
+
     /// Total confirmed and unconfirmed balance in satoshis from the latest scan.
     pub fn balance_sats(&self) -> u64 {
         self.wallet.balance().total().to_sat()
@@ -166,7 +204,153 @@ impl BdkBitcoinWatchOnlyWallet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{RecoveryPhrase, derive_bitcoin_bip84_account};
+    use crate::{
+        Asset, AssetId, BitcoinAddressValidator, BitcoinAmount, BitcoinFeeRate, Blockchain,
+        RecipientAddress, RecoveryPhrase, derive_bitcoin_bip84_account,
+    };
+
+    fn payment_to(wallet: &BdkBitcoinWatchOnlyWallet, network: Network) -> BitcoinSendIntent {
+        let asset = AssetId::new(Asset::Bitcoin, Blockchain::Bitcoin).expect("valid Bitcoin asset");
+
+        let recipient = RecipientAddress::parse(
+            asset,
+            network,
+            &wallet.receive_address_at(0),
+            &BitcoinAddressValidator,
+        )
+        .expect("valid recipient");
+
+        BitcoinSendIntent::new(
+            network,
+            recipient,
+            BitcoinAmount::from_sats(25_000),
+            BitcoinFeeRate::from_sat_per_vb(2).expect("valid fee rate"),
+        )
+        .expect("valid payment intent")
+    }
+
+    #[test]
+    fn unsigned_payment_rejects_an_empty_wallet() {
+        let account = testnet_account();
+        let mut wallet =
+            BdkBitcoinWatchOnlyWallet::from_bip84_account(&account).expect("wallet should create");
+        let intent = payment_to(&wallet, Network::Testnet);
+
+        assert!(matches!(
+            wallet.build_unsigned_payment(&intent),
+            Err(WalletError::InsufficientFunds)
+        ));
+    }
+
+    #[test]
+    fn unsigned_payment_rejects_the_wrong_wallet_network() {
+        let phrase = RecoveryPhrase::generate_24().expect("valid phrase");
+        let seed = phrase.derive_seed();
+        let mainnet_account = derive_bitcoin_bip84_account(&seed, Network::Mainnet)
+            .expect("mainnet account should derive");
+        let mainnet_wallet = BdkBitcoinWatchOnlyWallet::from_bip84_account(&mainnet_account)
+            .expect("mainnet wallet should create");
+        let intent = payment_to(&mainnet_wallet, Network::Mainnet);
+
+        let account = testnet_account();
+        let mut testnet_wallet = BdkBitcoinWatchOnlyWallet::from_bip84_account(&account)
+            .expect("testnet wallet should create");
+
+        assert!(matches!(
+            testnet_wallet.build_unsigned_payment(&intent),
+            Err(WalletError::WalletNetworkMismatch)
+        ));
+    }
+    #[test]
+    fn funded_wallet_builds_an_unsigned_payment_with_change() {
+        use bitcoin::{
+            Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
+            absolute, hashes::Hash, transaction,
+        };
+
+        let account = testnet_account();
+        let mut wallet = BdkBitcoinWatchOnlyWallet::from_bip84_account(&account).unwrap();
+        let receive = wallet.wallet.reveal_next_address(KeychainKind::External);
+
+        let funding = Transaction {
+            version: transaction::Version::TWO,
+            lock_time: absolute::LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint {
+                    txid: Txid::from_byte_array([2; 32]),
+                    vout: 0,
+                },
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::default(),
+            }],
+            output: vec![TxOut {
+                value: Amount::from_sat(50_000),
+                script_pubkey: receive.address.script_pubkey(),
+            }],
+        };
+
+        let funding_txid = funding.compute_txid();
+        wallet
+            .wallet
+            .apply_unconfirmed_txs([(funding, 1_700_000_000)]);
+
+        // Use a separate wallet as the recipient.
+        let recipient_account = testnet_account();
+        let recipient_wallet =
+            BdkBitcoinWatchOnlyWallet::from_bip84_account(&recipient_account).unwrap();
+        let intent = payment_to(&recipient_wallet, Network::Testnet);
+        let recipient_script = recipient_wallet
+            .wallet
+            .peek_address(KeychainKind::External, 0)
+            .address
+            .script_pubkey();
+
+        let psbt = wallet
+            .build_unsigned_payment(&intent)
+            .expect("funded wallet should build payment");
+
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        assert_eq!(
+            psbt.unsigned_tx.input[0].previous_output,
+            OutPoint {
+                txid: funding_txid,
+                vout: 0,
+            }
+        );
+        assert_eq!(psbt.unsigned_tx.output.len(), 2);
+
+        let payment = psbt
+            .unsigned_tx
+            .output
+            .iter()
+            .find(|output| output.script_pubkey == recipient_script)
+            .expect("recipient output should exist");
+        assert_eq!(payment.value.to_sat(), 25_000);
+
+        let change = psbt
+            .unsigned_tx
+            .output
+            .iter()
+            .find(|output| output.script_pubkey != recipient_script)
+            .expect("change output should exist");
+        assert!(wallet.wallet.is_mine(change.script_pubkey.clone()));
+
+        let fee = psbt.fee().expect("fee should be calculable").to_sat();
+        assert!(fee > 0);
+        assert_eq!(payment.value.to_sat() + change.value.to_sat() + fee, 50_000);
+
+        for input in &psbt.unsigned_tx.input {
+            assert!(input.script_sig.is_empty());
+            assert!(input.witness.is_empty());
+        }
+
+        for input in &psbt.inputs {
+            assert!(input.partial_sigs.is_empty());
+            assert!(input.final_script_sig.is_none());
+            assert!(input.final_script_witness.is_none());
+        }
+    }
 
     fn testnet_account() -> BitcoinAccountXpub {
         let phrase = RecoveryPhrase::generate_24().expect("generation should succeed");

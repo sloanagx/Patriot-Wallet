@@ -15,6 +15,7 @@ mod dogecoin;
 mod dogecoin_storage;
 mod ethereum;
 mod ethereum_storage;
+mod fee;
 mod hd;
 mod mnemonic;
 mod money;
@@ -43,6 +44,7 @@ pub use ethereum::{
     derive_ethereum_bip44_receive_address,
 };
 pub use ethereum_storage::PersistentEthereumReceiveAccount;
+pub use fee::BitcoinFeeRate;
 pub use hd::{BitcoinAccountXpub, BitcoinReceiveAddress, derive_bitcoin_bip84_account};
 pub use send::BitcoinSendIntent;
 pub use setup::{
@@ -131,6 +133,7 @@ pub enum WalletError {
     InvalidMnemonic,
     MnemonicGenerationFailed,
     KeyDerivationFailed,
+    BitcoinTransactionBuildFailed,
     ReceiveAddressIndexExhausted,
     NoReceiveAddressIssued,
     InvalidWatchOnlyAccount,
@@ -141,6 +144,7 @@ pub enum WalletError {
     MetadataStorageFailed,
     InvalidStoredMetadata,
     AmountOverflow,
+    InvalidFeeRate,
     InsufficientFunds,
     RecipientAssetMismatch,
     RecipientNetworkMismatch,
