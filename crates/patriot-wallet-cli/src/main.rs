@@ -370,6 +370,12 @@ fn testnet_balance(mut arguments: impl Iterator<Item = String>) -> Result<(), St
 fn inspect_psbt(mut arguments: impl Iterator<Item = String>) -> Result<(), String> {
     let path = PathBuf::from(arguments.next().ok_or_else(usage)?);
 
+    let network = match arguments.next().as_deref() {
+        Some("testnet") => Network::Testnet,
+        Some("mainnet") => Network::Mainnet,
+        _ => return Err(usage()),
+    };
+
     if arguments.next().is_some() {
         return Err(usage());
     }
@@ -382,6 +388,7 @@ fn inspect_psbt(mut arguments: impl Iterator<Item = String>) -> Result<(), Strin
 
     println!("Bitcoin PSBT Summary");
     println!("--------------------");
+    println!("Address display network: {network:?}");
     println!("Inputs: {}", summary.input_count);
     println!("Outputs: {}", summary.output_count);
     println!("Total output value: {} sats", summary.total_output_sats);
@@ -391,7 +398,24 @@ fn inspect_psbt(mut arguments: impl Iterator<Item = String>) -> Result<(), Strin
         None => println!("Transaction fee: Unknown"),
     }
 
+    println!();
+    println!("Transaction Outputs");
+    println!("-------------------");
+
+    for output in &summary.outputs {
+        println!("Output #{}", output.index);
+        println!("  Amount: {} sats", output.amount_sats);
+
+        match output.address(network) {
+            Some(address) => println!("  Address: {address}"),
+            None => println!("  Script: {}", output.script_pubkey),
+        }
+
+        println!();
+    }
+
     println!("Total output value includes any change.");
+    println!("The selected network controls address formatting.");
     println!("Values are based on the supplied PSBT and are unverified.");
 
     Ok(())
@@ -624,6 +648,6 @@ fn wallet_info(mut arguments: impl Iterator<Item = String>) -> Result<(), String
 }
 
 fn usage() -> String {
-    "Usage:\n  patriot-wallet-cli create-testnet <wallet-id> <metadata-path>\n  patriot-wallet-cli create-ethereum-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-solana-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-solana-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-dogecoin-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli wallet-info <metadata-path>\n  patriot-wallet-cli new-receive-address <metadata-path>\n  patriot-wallet-cli new-ethereum-receive-address <metadata-path>\n patriot-wallet-cli ethereum-token-receive-address <usdt|usdc> <metadata-path>\n  patriot-wallet-cli new-solana-receive-address <wallet-id> <metadata-path>\n  patriot-wallet-cli new-dogecoin-receive-address <metadata-path>\n  patriot-wallet-cli testnet-balance <metadata-path>\n patriot-wallet-cli cached-testnet-balance <metadata-path>patriot-wallet-cli create-testnet-psbt <metadata-path> <recipient> <amount-sats> <fee-sat-vb> <output.psbt>\n  \n  patriot-wallet-cli validate-ethereum-address <address>\n  patriot-wallet-cli validate-solana-address <address>\n  patriot-wallet-cli validate-dogecoin-address <address>\n  patriot-wallet-cli verify-testnet-wallet <wallet-id> <metadata-path>\n patriot-wallet-cli verify-ethereum-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-dogecoin-testnet-account <wallet-id> <metadata-path>\n patriot-wallet-cli inspect-psbt <psbt-path>"
+    "Usage:\n  patriot-wallet-cli create-testnet <wallet-id> <metadata-path>\n  patriot-wallet-cli create-ethereum-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-solana-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-solana-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli create-dogecoin-testnet-account <wallet-id> <metadata-path>\n  patriot-wallet-cli wallet-info <metadata-path>\n  patriot-wallet-cli new-receive-address <metadata-path>\n  patriot-wallet-cli new-ethereum-receive-address <metadata-path>\n patriot-wallet-cli ethereum-token-receive-address <usdt|usdc> <metadata-path>\n  patriot-wallet-cli new-solana-receive-address <wallet-id> <metadata-path>\n  patriot-wallet-cli new-dogecoin-receive-address <metadata-path>\n  patriot-wallet-cli testnet-balance <metadata-path>\n patriot-wallet-cli cached-testnet-balance <metadata-path>patriot-wallet-cli create-testnet-psbt <metadata-path> <recipient> <amount-sats> <fee-sat-vb> <output.psbt>\n  \n  patriot-wallet-cli validate-ethereum-address <address>\n  patriot-wallet-cli validate-solana-address <address>\n  patriot-wallet-cli validate-dogecoin-address <address>\n  patriot-wallet-cli verify-testnet-wallet <wallet-id> <metadata-path>\n patriot-wallet-cli verify-ethereum-testnet-account <wallet-id> <metadata-path>\n   patriot-wallet-cli verify-dogecoin-testnet-account <wallet-id> <metadata-path>\n patriot-wallet-cli inspect-psbt <psbt-path> <testnet|mainnet>"
         .to_string()
 }

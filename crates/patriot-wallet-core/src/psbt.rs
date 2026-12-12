@@ -48,6 +48,27 @@ pub fn load_bitcoin_psbt(path: impl AsRef<Path>) -> Result<Psbt, WalletError> {
     Ok(psbt)
 }
 
+/// An individual Bitcoin transaction output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BitcoinPsbtOutput {
+    pub index: usize,
+    pub amount_sats: u64,
+    pub script_pubkey: bitcoin::ScriptBuf,
+}
+
+impl BitcoinPsbtOutput {
+    pub fn address(&self, network: crate::Network) -> Option<String> {
+        let network = match network {
+            crate::Network::Mainnet => bitcoin::Network::Bitcoin,
+            crate::Network::Testnet => bitcoin::Network::Testnet,
+        };
+
+        bitcoin::Address::from_script(&self.script_pubkey, network)
+            .ok()
+            .map(|address| address.to_string())
+    }
+}
+
 /// A read-only summary of a Bitcoin PSBT.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BitcoinPsbtSummary {
@@ -55,6 +76,7 @@ pub struct BitcoinPsbtSummary {
     pub output_count: usize,
     pub total_output_sats: u64,
     pub fee_sats: Option<u64>,
+    pub outputs: Vec<BitcoinPsbtOutput>,
 }
 
 /// Inspects a PSBT without signing or broadcasting it.
@@ -81,11 +103,23 @@ pub fn inspect_bitcoin_psbt(psbt: &Psbt) -> Result<BitcoinPsbtSummary, WalletErr
         Err(_) => return Err(WalletError::InvalidPsbt),
     };
 
+    let outputs = transaction
+        .output
+        .iter()
+        .enumerate()
+        .map(|(index, output)| BitcoinPsbtOutput {
+            index,
+            amount_sats: output.value.to_sat(),
+            script_pubkey: output.script_pubkey.clone(),
+        })
+        .collect();
+
     Ok(BitcoinPsbtSummary {
         input_count: transaction.input.len(),
         output_count: transaction.output.len(),
         total_output_sats,
         fee_sats,
+        outputs,
     })
 }
 
@@ -174,6 +208,23 @@ mod tests {
         assert_eq!(summary.output_count, 2);
         assert_eq!(summary.total_output_sats, 49_500);
         assert_eq!(summary.fee_sats, Some(500));
+        assert_eq!(summary.outputs.len(), 2);
+
+        assert_eq!(summary.outputs[0].index, 0);
+        assert_eq!(summary.outputs[0].amount_sats, 25_000);
+
+        assert_eq!(summary.outputs[1].index, 1);
+        assert_eq!(summary.outputs[1].amount_sats, 24_500);
+
+        assert_eq!(
+            summary.outputs[0].script_pubkey,
+            psbt.unsigned_tx.output[0].script_pubkey
+        );
+
+        assert_eq!(
+            summary.outputs[1].script_pubkey,
+            psbt.unsigned_tx.output[1].script_pubkey
+        );
     }
 
     #[test]
@@ -243,5 +294,42 @@ mod tests {
             inspect_bitcoin_psbt(&psbt),
             Err(WalletError::InvalidPsbt)
         ));
+    }
+
+    #[test]
+    fn output_address_respects_selected_network() {
+        use bitcoin::{Address, Network as BitcoinNetwork, address::NetworkUnchecked};
+
+        let address = "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7"
+            .parse::<Address<NetworkUnchecked>>()
+            .unwrap()
+            .require_network(BitcoinNetwork::Testnet)
+            .unwrap();
+
+        let output = BitcoinPsbtOutput {
+            index: 0,
+            amount_sats: 25_000,
+            script_pubkey: address.script_pubkey(),
+        };
+
+        let testnet = output.address(crate::Network::Testnet).unwrap();
+        let mainnet = output.address(crate::Network::Mainnet).unwrap();
+
+        assert_eq!(testnet, address.to_string());
+        assert!(testnet.starts_with("tb1"));
+        assert!(mainnet.starts_with("bc1"));
+        assert_ne!(testnet, mainnet);
+    }
+
+    #[test]
+    fn non_address_output_returns_none() {
+        let output = BitcoinPsbtOutput {
+            index: 0,
+            amount_sats: 0,
+            script_pubkey: bitcoin::ScriptBuf::new(),
+        };
+
+        assert_eq!(output.address(crate::Network::Testnet), None);
+        assert_eq!(output.address(crate::Network::Mainnet), None);
     }
 }
