@@ -1,3 +1,4 @@
 /target/
 *.bitcoin-state.json
 .DS_Store
+*.psbt

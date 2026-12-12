@@ -19,6 +19,7 @@ mod fee;
 mod hd;
 mod mnemonic;
 mod money;
+mod psbt;
 mod send;
 mod setup;
 mod solana;
@@ -37,6 +38,7 @@ pub use dogecoin::{
 pub use dogecoin_storage::PersistentDogecoinReceiveAccount;
 pub use mnemonic::{RecoveryPhrase, SeedMaterial};
 pub use money::BitcoinAmount;
+pub use psbt::export_bitcoin_psbt;
 pub const PRODUCT_NAME: &str = "Patriot Wallet";
 pub use ethereum::{
     EthereumAccountXpub, EthereumAddressValidator, EthereumReceiveAccount,
@@ -162,6 +164,7 @@ pub enum WalletError {
     KeychainAccessFailed,
     RecoveryPhraseNotFound,
     InvalidStoredRecoveryPhrase,
+    PsbtExportFailed,
     WalletAlreadyExists,
     MetadataAlreadyExists,
     WalletNetworkMismatch,

@@ -350,6 +350,30 @@ mod tests {
             assert!(input.final_script_sig.is_none());
             assert!(input.final_script_witness.is_none());
         }
+
+        // Export the unsigned transaction.
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("payment.psbt");
+
+        wallet
+            .save_state(directory.path().join("state.json"))
+            .unwrap();
+
+        crate::export_bitcoin_psbt(&psbt, &path).expect("PSBT export should succeed");
+
+        // Reopen and verify the exported transaction.
+        let bytes = std::fs::read(&path).unwrap();
+        let restored =
+            bitcoin::Psbt::deserialize(&bytes).expect("exported PSBT should deserialize");
+
+        assert_eq!(restored, psbt);
+
+        // Refuse to overwrite an existing export.
+        let result = crate::export_bitcoin_psbt(&psbt, &path);
+
+        assert!(matches!(result, Err(WalletError::PsbtExportFailed)));
+
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
 
     fn testnet_account() -> BitcoinAccountXpub {
