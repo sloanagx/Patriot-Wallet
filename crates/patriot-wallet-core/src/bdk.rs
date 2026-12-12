@@ -195,6 +195,12 @@ impl BdkBitcoinWatchOnlyWallet {
         })
     }
 
+    /// Checks whether an output belongs to a script recognized
+    /// by this wallet's current address index.
+    pub fn recognizes_output(&self, output: &crate::BitcoinPsbtOutput) -> bool {
+        self.wallet.is_mine(output.script_pubkey.clone())
+    }
+
     /// Total confirmed and unconfirmed balance in satoshis from the latest scan.
     pub fn balance_sats(&self) -> u64 {
         self.wallet.balance().total().to_sat()
@@ -335,6 +341,26 @@ mod tests {
             .find(|output| output.script_pubkey != recipient_script)
             .expect("change output should exist");
         assert!(wallet.wallet.is_mine(change.script_pubkey.clone()));
+
+        // Verify ownership detection through the PSBT inspector.
+        let summary = crate::inspect_bitcoin_psbt(&psbt).expect("PSBT inspection should succeed");
+
+        let recipient_output = summary
+            .outputs
+            .iter()
+            .find(|output| output.script_pubkey == recipient_script)
+            .expect("recipient output should exist");
+
+        let change_output = summary
+            .outputs
+            .iter()
+            .find(|output| output.script_pubkey == change.script_pubkey)
+            .expect("change output should exist");
+
+        assert!(!wallet.recognizes_output(recipient_output));
+        assert!(wallet.recognizes_output(change_output));
+        assert!(recipient_wallet.recognizes_output(recipient_output));
+        assert!(!recipient_wallet.recognizes_output(change_output));
 
         let fee = psbt.fee().expect("fee should be calculable").to_sat();
         assert!(fee > 0);
