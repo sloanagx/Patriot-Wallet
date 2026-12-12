@@ -38,7 +38,7 @@ pub use dogecoin::{
 pub use dogecoin_storage::PersistentDogecoinReceiveAccount;
 pub use mnemonic::{RecoveryPhrase, SeedMaterial};
 pub use money::BitcoinAmount;
-pub use psbt::export_bitcoin_psbt;
+pub use psbt::{BitcoinPsbtSummary, export_bitcoin_psbt, inspect_bitcoin_psbt, load_bitcoin_psbt};
 pub const PRODUCT_NAME: &str = "Patriot Wallet";
 pub use ethereum::{
     EthereumAccountXpub, EthereumAddressValidator, EthereumReceiveAccount,
@@ -160,6 +160,8 @@ pub enum WalletError {
     EsploraNetworkMismatch,
     InvalidSyncConfiguration,
     EsploraSyncFailed,
+    PsbtReadFailed,
+    InvalidPsbt,
     InvalidWalletId,
     KeychainAccessFailed,
     RecoveryPhraseNotFound,

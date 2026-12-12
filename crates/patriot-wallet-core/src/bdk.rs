@@ -363,8 +363,7 @@ mod tests {
 
         // Reopen and verify the exported transaction.
         let bytes = std::fs::read(&path).unwrap();
-        let restored =
-            bitcoin::Psbt::deserialize(&bytes).expect("exported PSBT should deserialize");
+        let restored = crate::load_bitcoin_psbt(&path).expect("exported PSBT should load");
 
         assert_eq!(restored, psbt);
 
@@ -374,6 +373,16 @@ mod tests {
         assert!(matches!(result, Err(WalletError::PsbtExportFailed)));
 
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+        let mut corrupted = bytes.clone();
+        corrupted.extend_from_slice(b"unexpected trailing data");
+
+        std::fs::write(&path, corrupted).unwrap();
+
+        assert!(matches!(
+            crate::load_bitcoin_psbt(&path),
+            Err(WalletError::InvalidPsbt)
+        ));
     }
 
     fn testnet_account() -> BitcoinAccountXpub {
